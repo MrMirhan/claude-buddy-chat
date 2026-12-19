@@ -26,7 +26,7 @@ buddy-chat sends messages between Claude Code users on different computers. Each
 
 | Command | What it does |
 | --- | --- |
-| `/buddy` | Opens the pane: chats, people, settings |
+| `/buddy` or `/buddy-chat` | Opens the pane: chats, people, settings |
 | `/buddy-id` | Shows the user's add line, `/buddy-add <id>`, to give to friends |
 | `/buddy-add <id> [nickname]` | Sends a friend request, or accepts an incoming one |
 | `/buddy-name <full name>` | Sets the display name that friends see |

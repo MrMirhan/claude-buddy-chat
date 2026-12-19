@@ -6,7 +6,7 @@ import { backupKey, fromWords, keysFromEntropy, toWords } from '../hooks/recover
 
 type KP = { publicKey: Uint8Array; secretKey: Uint8Array }
 type Post = { url: string; body: string }
-type World = { feed: string[]; linkFeed: string[]; uploads: Map<string, string>; statuses: string[]; sounds: string[]; notifySent: boolean; posts: Post[]; gets: number; opens: string[]; notes: string[]; toasts: string[]; answer: { value: string }; counters: string[]; clock: ReturnType<typeof mock.clock> }
+type World = { feed: string[]; linkFeed: string[]; uploads: Map<string, string>; statuses: string[]; sounds: string[]; notifySent: boolean; posts: Post[]; gets: number; opens: string[]; notes: string[]; toasts: string[]; answer: { value: string }; counters: string[]; stream?: () => string | Promise<string>; clock: ReturnType<typeof mock.clock> }
 
 const enc = (s: string) => new TextEncoder().encode(s)
 const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
@@ -79,6 +79,11 @@ function setup(on: On, store: Record<string, unknown> | undefined, sessionId = '
       return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ attachment: { url } }) } }
     }
     if (e.url.startsWith('https://ntfy.sh/file/')) return { value: { status: 200, ok: true, headers: {}, text: w.uploads.get(e.url) ?? '' } }
+    // The held-open request: refused unless the test gives it a body, so the poller carries the test.
+    if (e.url.includes('/json?since=')) {
+      if (!w.stream) throw new Error('no stream')
+      return Promise.resolve(w.stream()).then(text => ({ value: { status: 200, ok: true, headers: {}, text } }))
+    }
     w.gets++
     const source = e.url.includes('buddy-chat-link-') ? w.linkFeed : w.feed
     const lines = source.splice(0).map(m => JSON.stringify({ id: 'ev' + n++, event: 'message', time: 1_800_000_000, message: m }))
@@ -872,7 +877,44 @@ test('copy: every message has a copy button', async ($, on) => {
   await ui.unmount()
 })
 
-test('stream: a message pushed down the held-open request arrives without a poll', async ($, on) => {
+test('stream: $.http.stream brings a message, and curl stays unused', async ($, on) => {
+  const ahmet = nacl.box.keyPair()
+  let spawned = 0
+  const w = setup(on, { ...V4, contacts: [friend(ahmet, 'Ahmet')] }, 's1', async function* () { spawned++; yield* [] })
+  const me = await start($)
+  w.stream = () => [
+    { event: 'open' },
+    { id: 's1', event: 'message', time: 1_800_000_000, message: envelope(ahmet, me, { t: 'dm', id: 'eeeeeeeeeeeeeee2', name: 'A', text: 'akıştan' }) },
+  ].map(x => JSON.stringify(x) + '\n').join('')
+  await w.clock.advance(8000)
+  await w.clock.settle()
+  const ui = await $.ui.mount(pane('desktop'))
+  await openChat(ui, 'conv-dm:' + idOf(ahmet))
+  expect(await shows(ui, { type: 'Text', text: /^akıştan$/ })).toBeDefined()
+  expect(spawned).toBe(0)
+  await ui.unmount()
+})
+
+test('a session that refuses /buddy still gets every other command and the tool', async ($, on) => {
+  const commands: string[] = []
+  const tools: string[] = []
+  mock.store(on, { ...V4 })
+  mock.clock(on, { now: 1_800_000_000_000 })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 's1' }))
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '' } }))
+  on('command.register', (_, e) => {
+    if (e.name === 'buddy') return { deny: 'a name Claude Code ships' }
+    commands.push(e.name)
+    return { value: { command: e.name } }
+  })
+  on('tool.register', (_, e) => { tools.push(e.name); return { value: { tool: 'mcp__buddy-chat__' + e.name } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(commands).toEqual(expect.arrayContaining(['buddy-chat', 'buddy-id', 'buddy-send', 'buddy-backup']))
+  expect(tools).toEqual(['send_to_buddy'])
+})
+
+test('stream: where the response is held back, curl takes over and a message arrives without a poll', async ($, on) => {
   const ahmet = nacl.box.keyPair()
   const holder = { me: '', spawned: 0, argv: [] as string[] }
   const w = setup(on, { ...V4, contacts: [friend(ahmet, 'Ahmet')] }, 's1', async function* (e) {
@@ -884,8 +926,13 @@ test('stream: a message pushed down the held-open request arrives without a poll
     yield { stream: 'stdout', text: line.slice(40) + '\n' }
     await new Promise(() => {})
   })
+  w.stream = () => new Promise(() => {})
   holder.me = await start($)
   await w.clock.advance(8000)
+  // Nothing in 15 seconds: the body is held back, so the next request goes through curl.
+  await w.clock.advance(16000)
+  await w.clock.settle()
+  await w.clock.advance(4000)
   await w.clock.settle()
   expect(holder.spawned).toBe(1)
   expect(holder.argv[0]).toBe('curl')

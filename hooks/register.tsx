@@ -28,6 +28,9 @@ const POLLER_STALE_MS = POLL_MS * 3
 // The stream is one request ntfy holds open; curl ends it after this long and it opens again.
 const STREAM_MAX_S = 900
 const STREAM_RETRY_MS = 3000
+// $.http.stream holds a request ten minutes at most; ntfy's first line is due well within STREAM_OPEN_MS.
+const STREAM_HTTP_MS = 10 * 60_000
+const STREAM_OPEN_MS = 15_000
 // A typing signal goes out at most this often per chat; a received one shows for this long.
 const TYPING_SEND_MS = 5000
 const TYPING_SHOW_MS = 9000
@@ -204,10 +207,12 @@ let typing: Typing[] = []
 // Receipts wait here until the batch they arrived in is handled, then go out one post per person and kind.
 const receiptQueue = new Map<string, Set<string>>()
 const typingSentAt = new Map<string, number>()
-// streaming: a stream loop runs; streamLive: ntfy has opened it, so the poller can rest. streamOff: no curl here.
+// streaming: a stream loop runs; streamLive: ntfy has opened it, so the poller can rest. streamOff: nothing here can stream.
 let streaming = false
 let streamLive = false
 let streamOff = false
+// Claude Code 2.1.333 and later stream a response themselves; false once that proved not to work here, then curl does it.
+let httpStream = true
 let view: 'chats' | 'people' | 'settings' = 'chats'
 let selected = ''
 let renaming = ''
@@ -2115,8 +2120,8 @@ async function handleLine($: EngineInterface, line: string): Promise<string | un
   return ev.id
 }
 
-// ntfy pushes each message down one held-open request the moment it is posted. $.http.fetch returns only a
-// finished body, so curl holds the request; where curl cannot start, the poller carries on alone.
+// ntfy pushes each message down one held-open request the moment it is posted. $.http.stream holds the request, or curl
+// on an older Claude Code; where neither can, the poller carries on alone.
 async function runStream($: EngineInterface) {
   streaming = true
   let failures = 0
@@ -2128,12 +2133,8 @@ async function runStream($: EngineInterface) {
       const since = typeof savedLast === 'string' && savedLast ? savedLast : '12h'
       const url = topicUrl(me) + '/json?since=' + encodeURIComponent(since)
       let buffer = ''
-      streamLive = false
-      const proc = $.process.spawn({ argv: ['curl', '-sSN', '--max-time', String(STREAM_MAX_S), url] })
-      currentStream = proc as unknown as { return?: () => unknown }
-      for await (const piece of proc) {
-        if (!('text' in piece) || piece.stream !== 'stdout') continue
-        buffer += piece.text
+      const take = async (text: string) => {
+        buffer += text
         const lines = buffer.split('\n')
         buffer = lines.pop() ?? ''
         await serial(async () => {
@@ -2144,6 +2145,54 @@ async function runStream($: EngineInterface) {
           await flushReceipts($)
           await refresh($)
         })
+      }
+      streamLive = false
+      if (httpStream) {
+        const abort = new AbortController()
+        let stop = () => {}
+        const stopped = new Promise<undefined>(resolve => { stop = () => { abort.abort(); resolve(undefined) } })
+        let feed
+        try {
+          feed = $.http.stream(url, { timeoutMs: STREAM_HTTP_MS }, { signal: abort.signal })
+        } catch {
+          httpStream = false
+          continue
+        }
+        currentStream = { return: stop }
+        // ntfy answers at once. When nothing came by now, another mod's http.fetch hook holds the body back until the
+        // request ends, and messages would wait with it.
+        const watchdog = $.clock.after(STREAM_OPEN_MS, () => {
+          if (streamLive) return
+          httpStream = false
+          stop()
+        })
+        try {
+          // A pull may stay open after the cancel while another mod's hook holds it, so the loop waits for either.
+          for (;;) {
+            const pull = feed.next()
+            pull.catch(() => {})
+            const step = await Promise.race([pull, stopped])
+            if (!step) break
+            if (!step.done) {
+              if (step.value.text) await take(step.value.text)
+              continue
+            }
+            if (step.value.status === 429) {
+              pauseUntil = (await $.clock.now()) + BACKOFF_MS
+              await setStatus($, 'limited')
+              return
+            }
+            break
+          }
+        } catch {
+          // The time limit, a lost network or a canceled request; the loop opens the next one.
+        } finally {
+          watchdog.cancel()
+        }
+      } else {
+        const proc = $.process.spawn({ argv: ['curl', '-sSN', '--max-time', String(STREAM_MAX_S), url] })
+        currentStream = proc as unknown as { return?: () => unknown }
+        for await (const piece of proc) if ('text' in piece && piece.stream === 'stdout') await take(piece.text)
       }
       failures = streamLive ? 0 : failures + 1
       streamLive = false
@@ -2173,7 +2222,7 @@ async function tick($: EngineInterface) {
       await refresh($)
       const now = await $.clock.now()
       if (!(await claimPoller($, now))) return
-      if (!streaming && !streamOff) void runStream($)
+      if (!streaming && !streamOff && now >= pauseUntil) void runStream($)
       if (!streamLive && now >= pauseUntil) {
         await poll($)
         await refresh($)
@@ -2661,8 +2710,16 @@ function subtitle(c: Contact): string {
   return parts.filter(Boolean).join(' · ') || shortId(c.id)
 }
 
+async function openFromCommand($: EngineInterface) {
+  await $.ui.open({ id: PANE, title: 'Buddy chat', focus: true })
+  await $.store.set('paneOpen', true)
+  return {}
+}
+
 async function registerCommands($: EngineInterface) {
-  await $.command.register({ name: 'buddy', description: t('cmdBuddy') })
+  await $.command.register({ name: 'buddy-chat', description: t('cmdBuddy') })
+  // Claude Code has a /buddy of its own and refuses the name in some sessions; the other commands must not fail with it.
+  try { await $.command.register({ name: 'buddy', description: t('cmdBuddy') }) } catch { /* /buddy-chat opens the pane */ }
   await $.command.register({ name: 'buddy-id', description: t('cmdId') })
   await $.command.register({ name: 'buddy-name', description: t('cmdName'), argumentHint: t('cmdNameHint') })
   await $.command.register({ name: 'buddy-username', description: t('cmdUsername'), argumentHint: t('cmdUsernameHint') })
@@ -2735,11 +2792,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'buddy' }, async $ => {
-    await $.ui.open({ id: PANE, title: 'Buddy chat', focus: true })
-    await $.store.set('paneOpen', true)
-    return {}
-  })
+  on('command.run', { command: 'buddy' }, openFromCommand)
+  on('command.run', { command: 'buddy-chat' }, openFromCommand)
 
   // Closing by hand or by the plugin keeps it closed in the next session; an unload is the session ending.
   on('ui.close', { id: PANE }, async ($, e, next) => {

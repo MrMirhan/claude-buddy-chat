@@ -115,7 +115,7 @@ Panelin üç görünümü var. **Sohbetler** konuşmalarını listeler ve açar.
 
 | Komut | Ne yapar |
 | --- | --- |
-| `/buddy` | Paneli aç |
+| `/buddy` ya da `/buddy-chat` | Paneli aç |
 | `/buddy-id` | Ekleme satırını göster |
 | `/buddy-add <id> [takma ad]` | Arkadaşlık isteği gönder ya da gelen isteği kabul et |
 | `/buddy-name <ad soyad>` | Görünen adını ayarla |
@@ -142,7 +142,7 @@ Varsayılan dil İngilizce. Türkçe için `/buddy-lang tr` çalıştır ya da *
 ## Nasıl çalışır
 
 - **Kimlik.** İlk açılışta buddy-chat bilgisayarında 16 rastgele bayt üretir; 12 kurtarma kelimen bunları taşır. Bir X25519 ve bir ML-KEM-768 anahtar çifti bu baytlardan üretilir. ID'n X25519 açık anahtarın; paylaşmak sorun değil. Gizli anahtarlar bilgisayarında, Claude Code'un plugin kaydında durur.
-- **Gelen kutusu.** Her ID'nin, ID'nin hash'inden türeyen bir ntfy.sh topic'i var. Gönderirken buddy-chat şifreli zarfı alıcının topic'ine bırakır. Her bilgisayarda bir oturum o bilgisayar adına mesaj alır. Bu oturum `curl` ile topic'e açık bir bağlantı tutar; ntfy.sh her mesajı geldiği anda iletir. `curl` yoksa topic'i 8 saniyede bir yoklar. Diğer açık oturumlar ortak kayıttan okur.
+- **Gelen kutusu.** Her ID'nin, ID'nin hash'inden türeyen bir ntfy.sh topic'i var. Gönderirken buddy-chat şifreli zarfı alıcının topic'ine bırakır. Her bilgisayarda bir oturum o bilgisayar adına mesaj alır. Bu oturum topic'e açık bir bağlantı tutar; ntfy.sh her mesajı geldiği anda iletir. Claude Code 2.1.333 ve sonrası bu bağlantıyı kendisi tutar, eski sürümlerde `curl` tutar. İkisi de olmazsa topic'i 8 saniyede bir yoklar. Diğer açık oturumlar ortak kayıttan okur.
 - **Şifreleme.** El sıkışma bitmeden her mesaj `nacl.box` (X25519 ve XSalsa20-Poly1305) ile şifrelenir. Sadece alıcı açabilir ve kimin gönderdiğini bilir.
 - **Kuantuma dayanıklılık.** İki kişi arkadaş olunca plugin'leri kendiliğinden bir ML-KEM-768 (FIPS 203) el sıkışması yapar. Ondan sonra her mesajın anahtarı X25519 ve ML-KEM sırlarının ikisinden türer; Signal'in PQXDH'ı ve Apple'ın iMessage PQ3'ü de bu yaklaşımı kullanır. Bugün kaydedilen trafik ileride bir kuantum bilgisayarla çözülemez. ML-KEM kodunda bir hata çıksa bile X25519 korumaya devam eder. El sıkışmadan sonra o arkadaştan gelen klasik şifreli içerik reddedilir. **Kişiler** sekmesinde el sıkışması biten arkadaşın yanında `PQ` yazar.
 - **İstekler.** Arkadaşın olmayan birinin mesajı düşer. İstek ve kabul de şifreli ve imzalıdır. En fazla 50 açık istek tutulur; ondan sonra yeni kişilerin istekleri düşer, böylece uydurma ID'ler depolamayı dolduramaz.

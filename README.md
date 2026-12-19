@@ -115,7 +115,7 @@ The pane has three views. **Chats** lists your conversations and opens one. **Pe
 
 | Command | What it does |
 | --- | --- |
-| `/buddy` | Open the pane |
+| `/buddy` or `/buddy-chat` | Open the pane |
 | `/buddy-id` | Show your add line |
 | `/buddy-add <id> [nickname]` | Send a friend request, or accept one |
 | `/buddy-name <full name>` | Set your display name |
@@ -142,7 +142,7 @@ English is the default. To use Turkish, run `/buddy-lang tr`, or select **T√ºrk√
 ## How it works
 
 - **Identity.** On first start, buddy-chat draws 16 random bytes on your machine, which your 12 recovery words hold, and makes an X25519 key pair and an ML-KEM-768 key pair from them. Your ID is your X25519 public key. You can share it. The secret keys stay in Claude Code's plugin store on your machine.
-- **Inbox.** Each ID has an ntfy.sh topic that comes from a hash of the ID. To send, buddy-chat posts a sealed message to the recipient's topic. One session on each machine receives for the machine. It keeps one request to its topic open with `curl`, so ntfy.sh pushes each message as soon as it arrives. If `curl` is not available, that session polls the topic every 8 seconds. Other open sessions read the shared store.
+- **Inbox.** Each ID has an ntfy.sh topic that comes from a hash of the ID. To send, buddy-chat posts a sealed message to the recipient's topic. One session on each machine receives for the machine. It keeps one request to its topic open, so ntfy.sh pushes each message as soon as it arrives. Claude Code 2.1.333 or later holds that request itself; on an older version, `curl` does. If neither can, that session polls the topic every 8 seconds. Other open sessions read the shared store.
 - **Encryption.** Before the handshake is complete, each message is sealed with `nacl.box` (X25519 and XSalsa20-Poly1305). Only the recipient can open it, and the recipient knows who sent it.
 - **Quantum resistance.** After two people become friends, their plugins run an ML-KEM-768 (FIPS 203) handshake on their own. After that, each message key comes from both the X25519 secret and the ML-KEM secret, as in Signal's PQXDH and Apple's iMessage PQ3. Traffic that someone records today stays protected from a future quantum computer. If the ML-KEM code has a bug, X25519 still protects the message. After the handshake, buddy-chat refuses classic-sealed content from that friend. The **People** tab shows `PQ` beside each friend whose handshake is complete.
 - **Requests.** buddy-chat drops messages from people who are not your friends. Requests and replies are also sealed and authenticated. At most 50 open requests are kept; past that, requests from new people are dropped, so made-up IDs cannot fill your storage.
