@@ -2737,20 +2737,22 @@ async function openFromCommand($: EngineInterface) {
   return {}
 }
 
+// Claude Code can refuse a name: one it ships, or one a skill holds (/buddy-chat is ours). Each command registers on its
+// own, so a refused one takes no other with it.
 async function registerCommands($: EngineInterface) {
-  await $.command.register({ name: 'buddy-chat', description: t('cmdBuddy') })
-  // Claude Code has a /buddy of its own and refuses the name in some sessions; the other commands must not fail with it.
-  try { await $.command.register({ name: 'buddy', description: t('cmdBuddy') }) } catch { /* /buddy-chat opens the pane */ }
-  await $.command.register({ name: 'buddy-id', description: t('cmdId') })
-  await $.command.register({ name: 'buddy-name', description: t('cmdName'), argumentHint: t('cmdNameHint') })
-  await $.command.register({ name: 'buddy-username', description: t('cmdUsername'), argumentHint: t('cmdUsernameHint') })
-  await $.command.register({ name: 'buddy-add', description: t('cmdAdd'), argumentHint: t('cmdAddHint') })
-  await $.command.register({ name: 'buddy-list', description: t('cmdList') })
-  await $.command.register({ name: 'buddy-send', description: t('cmdSend'), argumentHint: t('cmdSendHint') })
-  await $.command.register({ name: 'buddy-group', description: t('cmdGroup'), argumentHint: t('cmdGroupHint') })
-  await $.command.register({ name: 'buddy-lang', description: t('cmdLang'), argumentHint: t('cmdLangHint') })
-  await $.command.register({ name: 'buddy-link', description: t('cmdLink'), argumentHint: t('cmdLinkHint') })
-  await $.command.register({ name: 'buddy-backup', description: t('cmdBackup'), argumentHint: t('cmdBackupHint') })
+  const attempt = (call: Promise<unknown>) => call.catch(err => $.ui.log(t('registerError', { error: String(err) })))
+  await attempt($.command.register({ name: 'buddy', description: t('cmdBuddy') }))
+  await attempt($.command.register({ name: 'buddy-open', description: t('cmdBuddy') }))
+  await attempt($.command.register({ name: 'buddy-id', description: t('cmdId') }))
+  await attempt($.command.register({ name: 'buddy-name', description: t('cmdName'), argumentHint: t('cmdNameHint') }))
+  await attempt($.command.register({ name: 'buddy-username', description: t('cmdUsername'), argumentHint: t('cmdUsernameHint') }))
+  await attempt($.command.register({ name: 'buddy-add', description: t('cmdAdd'), argumentHint: t('cmdAddHint') }))
+  await attempt($.command.register({ name: 'buddy-list', description: t('cmdList') }))
+  await attempt($.command.register({ name: 'buddy-send', description: t('cmdSend'), argumentHint: t('cmdSendHint') }))
+  await attempt($.command.register({ name: 'buddy-group', description: t('cmdGroup'), argumentHint: t('cmdGroupHint') }))
+  await attempt($.command.register({ name: 'buddy-lang', description: t('cmdLang'), argumentHint: t('cmdLangHint') }))
+  await attempt($.command.register({ name: 'buddy-link', description: t('cmdLink'), argumentHint: t('cmdLinkHint') }))
+  await attempt($.command.register({ name: 'buddy-backup', description: t('cmdBackup'), argumentHint: t('cmdBackupHint') }))
 }
 
 export const register: Register = on => {
@@ -2815,7 +2817,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'buddy' }, openFromCommand)
-  on('command.run', { command: 'buddy-chat' }, openFromCommand)
+  on('command.run', { command: 'buddy-open' }, openFromCommand)
 
   // Closing by hand or by the plugin keeps it closed in the next session; an unload is the session ending.
   on('ui.close', { id: PANE }, async ($, e, next) => {

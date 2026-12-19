@@ -895,7 +895,7 @@ test('stream: $.http.stream brings a message, and curl stays unused', async ($, 
   await ui.unmount()
 })
 
-test('a session that refuses /buddy still gets every other command and the tool', async ($, on) => {
+test('a session that refuses a command still gets every other one and the tool', async ($, on) => {
   const commands: string[] = []
   const tools: string[] = []
   mock.store(on, { ...V4 })
@@ -904,13 +904,14 @@ test('a session that refuses /buddy still gets every other command and the tool'
   on('session.id', () => ({ value: 's1' }))
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '' } }))
   on('command.register', (_, e) => {
-    if (e.name === 'buddy') return { deny: 'a name Claude Code ships' }
+    // As Claude Code does: a name it ships, one our own skill holds, and here one more.
+    if (['buddy', 'buddy-chat', 'buddy-id'].includes(e.name)) return { deny: 'taken' }
     commands.push(e.name)
     return { value: { command: e.name } }
   })
   on('tool.register', (_, e) => { tools.push(e.name); return { value: { tool: 'mcp__buddy-chat__' + e.name } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(commands).toEqual(expect.arrayContaining(['buddy-chat', 'buddy-id', 'buddy-send', 'buddy-backup']))
+  expect(commands).toEqual(expect.arrayContaining(['buddy-open', 'buddy-add', 'buddy-send', 'buddy-backup']))
   expect(tools).toEqual(['send_to_buddy'])
 })
 

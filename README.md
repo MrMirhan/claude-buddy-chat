@@ -115,7 +115,7 @@ The pane has three views. **Chats** lists your conversations and opens one. **Pe
 
 | Command | What it does |
 | --- | --- |
-| `/buddy` or `/buddy-chat` | Open the pane |
+| `/buddy` or `/buddy-open` | Open the pane |
 | `/buddy-id` | Show your add line |
 | `/buddy-add <id> [nickname]` | Send a friend request, or accept one |
 | `/buddy-name <full name>` | Set your display name |

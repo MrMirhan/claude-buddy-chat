@@ -115,7 +115,7 @@ Panelin üç görünümü var. **Sohbetler** konuşmalarını listeler ve açar.
 
 | Komut | Ne yapar |
 | --- | --- |
-| `/buddy` ya da `/buddy-chat` | Paneli aç |
+| `/buddy` ya da `/buddy-open` | Paneli aç |
 | `/buddy-id` | Ekleme satırını göster |
 | `/buddy-add <id> [takma ad]` | Arkadaşlık isteği gönder ya da gelen isteği kabul et |
 | `/buddy-name <ad soyad>` | Görünen adını ayarla |
