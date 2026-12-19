@@ -232,6 +232,7 @@ let backupAt = 0
 // No folder dialog could open here, so the card shows a field for a typed path.
 let pickerMissing = false
 let pluginVersion = ''
+let buttonIcons = false
 let usage: { installs?: number; active?: number } = {}
 let usageAt = 0
 let groupSeq = 0
@@ -2674,6 +2675,26 @@ function initials(name: string): string {
 
 const xml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
 
+// Line icons for the Desktop buttons. The app draws them as images, which cannot take its text color, so the gray is one
+// that reads on both themes.
+const ICON_PATHS = {
+  attach: 'M17 7v9.5a5 5 0 0 1-10 0V6.5a3.5 3.5 0 0 1 7 0V15a2 2 0 0 1-4 0V8',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
+  bellOff: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0M4 4l16 16',
+}
+const ICON_PX = 18
+const iconSvg = (name: keyof typeof ICON_PATHS) =>
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + ICON_PX + '" height="' + ICON_PX + '" fill="none" stroke="#8c8c8c" '
+  + 'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + ICON_PATHS[name] + '"/></svg>'
+
+// A Button takes an Svg from 2.1.337 on; an older Claude Code refuses the whole pane over it.
+const ICONS_SINCE = [2, 1, 337]
+function drawsIcons(version: string): boolean {
+  const have = version.split(/[.-]/).slice(0, 3).map(Number)
+  for (let i = 0; i < 3; i++) if (have[i] !== ICONS_SINCE[i]) return (have[i] ?? 0) > ICONS_SINCE[i]!
+  return true
+}
+
 function avatarSvg(name: string, color: string): string {
   const text = name === '#' ? '#' : initials(name)
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="' + color + '"/>' +
@@ -2751,6 +2772,7 @@ export const register: Register = on => {
       deviceName = ''
     }
     deviceName ||= t('deviceFallback', { id: deviceId.slice(0, 4) })
+    try { buttonIcons = drawsIcons((await $.session.version()).version) } catch { buttonIcons = false }
     for (const path of [$.plugin.root + '/.claude-plugin/plugin.json', $.plugin.root + '/plugin.json']) {
       try {
         const version = (JSON.parse(await $.fs.read(path)) as { version?: unknown }).version
@@ -3614,9 +3636,13 @@ export const register: Register = on => {
       </Box>
     )
     const isMuted = muted.includes(current.id)
+    // The label is then the button's name for a screen reader.
+    const icon = (name: keyof typeof ICON_PATHS) =>
+      Svg && buttonIcons && e.surface === 'desktop' ? <Svg alt="" width={ICON_PX} height={ICON_PX} source={iconSvg(name)} /> : null
+    const muteIcon = icon(isMuted ? 'bellOff' : 'bell')
     const muteButton = (
       <Button key="mute" label={isMuted ? t('unmute') : t('mute')} plain dimColor={!isMuted}
-        hotkey="m" onPress={() => toggleMute($, current.id)} />
+        hotkey="m" onPress={() => toggleMute($, current.id)}>{muteIcon}</Button>
     )
     const securityLine = group
       ? group.members.map(m => nameOf(m.id, m.name)).join(', ') + ' · ' + t('groupSecurity')
@@ -3804,12 +3830,13 @@ export const register: Register = on => {
       )
     })
 
+    const attachIcon = icon('attach')
     const attachButton = Input && !editTarget && (
-      <Button key="attach" label="+" plain={graphic ? undefined : true} hotkey={graphic ? undefined : 'a'}
+      <Button key="attach" label={attachIcon ? t('attachButton') : '+'} plain={graphic ? undefined : true} hotkey={graphic ? undefined : 'a'}
         onPress={async () => {
           const r = await attachFile($, current.id)
           if (r.text && !r.ok) toast(r.text)
-        }} />
+        }}>{attachIcon}</Button>
     )
 
     const composer = !Input

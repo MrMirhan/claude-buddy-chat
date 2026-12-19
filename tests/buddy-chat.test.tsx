@@ -1732,3 +1732,24 @@ test('a copy of the old list that fails part-way runs again on the next load', a
   const ids = [...store.keys()].filter(k => k.startsWith('contact:')).map(k => k.slice('contact:'.length))
   expect(ids).toEqual(expect.arrayContaining([idOf(ahmet), idOf(mehmet)]))
 })
+
+test('desktop: attach and mute are icons from Claude Code 2.1.337 on, words before it and in the terminal', async ($, on) => {
+  const ahmet = nacl.box.keyPair()
+  let version = '2.1.336'
+  on('session.version', () => ({ value: { version } }) as never)
+  setup(on, { ...V4, contacts: [friend(ahmet, 'Ahmet')] })
+  const buttons = async (surface: 'desktop' | 'terminal') => {
+    await start($)
+    const ui = await $.ui.mount(pane(surface))
+    await openChat(ui, 'conv-dm:' + idOf(ahmet))
+    const found = [await ui.find({ key: 'attach' }), await ui.find({ key: 'mute' })]
+    await ui.unmount()
+    return found.map(b => [(b?.props as { label?: string }).label, JSON.stringify(b).includes('"Svg"')])
+  }
+  expect(await buttons('desktop')).toEqual([['+', false], ['Sessize al', false]])
+  version = '2.1.337'
+  expect(await buttons('desktop')).toEqual([['Dosya ekle', true], ['Sessize al', true]])
+  expect(await buttons('terminal')).toEqual([['+', false], ['Sessize al', false]])
+  version = '2.2.0'
+  expect((await buttons('desktop'))[0]).toEqual(['Dosya ekle', true])
+})
